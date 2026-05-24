@@ -1,0 +1,4 @@
+# Logs and temporary files
+*.log
+cloudflared-test.log
+cloudflared.log

@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f4f1ea" />
+    <title>Vision Gesture Arduino Lab</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+    <script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+    <script defer src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+    <script type="module" src="./src/app.js"></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar" aria-label="Application status">
+        <a class="brand" href="./index.html" aria-label="Vision Gesture Arduino Lab home">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span>
+            <strong>Vision Gesture Arduino Lab</strong>
+            <small>face memory + gestures + serial bridge</small>
+          </span>
+        </a>
+
+        <div class="status-strip">
+          <span class="status-pill" id="modelStatus"><i data-lucide="brain"></i> Models idle</span>
+          <span class="status-pill" id="cameraStatus"><i data-lucide="video"></i> Camera off</span>
+          <span class="status-pill" id="serialStatus"><i data-lucide="usb"></i> Serial off</span>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <section class="viewer-panel" aria-label="Camera detection workspace">
+          <div class="viewer-toolbar">
+            <div class="toolbar-group">
+              <button class="primary-action" id="startCamera" type="button" disabled>
+                <i data-lucide="play"></i>
+                Start
+              </button>
+              <button id="stopCamera" type="button" disabled>
+                <i data-lucide="square"></i>
+                Stop
+              </button>
+              <button id="captureFace" type="button" disabled>
+                <i data-lucide="scan-face"></i>
+                Add Face
+              </button>
+              <button id="burstCapture" type="button" disabled>
+                <i data-lucide="scan-search"></i>
+                Burst
+              </button>
+              <button id="snapshotFrame" type="button" disabled>
+                <i data-lucide="camera"></i>
+                Shot
+              </button>
+            </div>
+
+            <div class="toolbar-group">
+              <label class="icon-toggle" title="Mirror preview">
+                <input id="mirrorPreview" type="checkbox" checked />
+                <span><i data-lucide="flip-horizontal-2"></i></span>
+              </label>
+              <label class="compact-field">
+                <span>Match</span>
+                <input id="threshold" type="range" min="0.38" max="0.68" value="0.5" step="0.01" />
+                <output id="thresholdValue">0.50</output>
+              </label>
+              <label class="compact-field">
+                <span>Face</span>
+                <input id="faceConfidence" type="range" min="0.35" max="0.85" value="0.58" step="0.01" />
+                <output id="faceConfidenceValue">0.58</output>
+              </label>
+            </div>
+          </div>
+
+          <div class="camera-stage mirror-video" id="cameraStage">
+            <video id="video" autoplay muted playsinline></video>
+            <canvas id="overlay" aria-label="Detection overlay"></canvas>
+            <div class="empty-state" id="emptyState">
+              <i data-lucide="scan-line"></i>
+              <strong>Camera feed</strong>
+              <span>Models load first, then the camera starts here.</span>
+            </div>
+          </div>
+
+          <div class="event-dock">
+            <div>
+              <span class="dock-label">Live payload</span>
+              <code id="payloadPreview">{}</code>
+            </div>
+            <div class="dock-actions">
+              <select id="payloadMode" aria-label="Payload mode">
+                <option value="compact" selected>Compact</option>
+                <option value="detailed">Detailed</option>
+              </select>
+              <button id="copyPayload" type="button">
+                <i data-lucide="copy"></i>
+                Copy
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <aside class="control-rail" aria-label="Recognition and device controls">
+          <section class="panel enroll-panel">
+            <div class="panel-heading">
+              <h2>Face Store</h2>
+              <span id="faceCount">0 people</span>
+            </div>
+            <div class="name-row">
+              <label for="personName">Name</label>
+              <input id="personName" type="text" autocomplete="off" placeholder="Person name" />
+            </div>
+            <div class="name-row">
+              <label for="personSearch">Filter</label>
+              <input id="personSearch" type="search" autocomplete="off" placeholder="Search stored faces" />
+            </div>
+            <div class="quality-strip" id="captureQuality">
+              <span>sample quality</span>
+              <strong>waiting</strong>
+              <meter min="0" max="100" value="0"></meter>
+            </div>
+            <div class="button-row">
+              <button id="exportFaces" type="button">
+                <i data-lucide="download"></i>
+                Export
+              </button>
+              <button id="importFaces" type="button">
+                <i data-lucide="upload"></i>
+                Import
+              </button>
+              <button class="danger" id="clearFaces" type="button">
+                <i data-lucide="trash-2"></i>
+                Clear
+              </button>
+              <input id="importFile" type="file" accept="application/json" hidden />
+            </div>
+            <div class="people-list" id="peopleList"></div>
+          </section>
+
+          <section class="panel live-panel">
+            <div class="panel-heading">
+              <h2>Recognition</h2>
+              <span id="fpsMeter">0 fps</span>
+            </div>
+            <div class="metric-stack" id="faceMetrics">
+              <div class="quiet-line">No active face.</div>
+            </div>
+          </section>
+
+          <section class="panel expression-panel">
+            <div class="panel-heading">
+              <h2>Expression</h2>
+              <span id="topExpression">neutral</span>
+            </div>
+            <div class="expression-bars" id="expressionBars"></div>
+          </section>
+
+          <section class="panel hand-panel">
+            <div class="panel-heading">
+              <h2>Hands</h2>
+              <span id="handCount">0 hands</span>
+            </div>
+            <div class="hand-stack" id="handMetrics">
+              <div class="quiet-line">No hand detected.</div>
+            </div>
+          </section>
+
+          <section class="panel signal-panel">
+            <div class="panel-heading">
+              <h2>Signals</h2>
+              <span id="signalCode">idle</span>
+            </div>
+            <div class="signal-grid" id="signalGrid"></div>
+            <label class="switch-row signal-switch">
+              <input id="sendChangesOnly" type="checkbox" checked />
+              <span>Stream changes only</span>
+            </label>
+          </section>
+
+          <section class="panel serial-panel">
+            <div class="panel-heading">
+              <h2>Arduino</h2>
+              <span id="serialMode">manual</span>
+            </div>
+            <div class="serial-grid">
+              <label>
+                <span>Baud</span>
+                <select id="baudRate">
+                  <option value="9600">9600</option>
+                  <option value="57600">57600</option>
+                  <option value="115200" selected>115200</option>
+                </select>
+              </label>
+              <label class="switch-row">
+                <input id="autoStream" type="checkbox" />
+                <span>Stream JSON</span>
+              </label>
+            </div>
+            <div class="button-row">
+              <button id="connectSerial" type="button">
+                <i data-lucide="plug"></i>
+                Connect
+              </button>
+              <button id="disconnectSerial" type="button" disabled>
+                <i data-lucide="unplug"></i>
+                Disconnect
+              </button>
+              <button id="sendTest" type="button">
+                <i data-lucide="send"></i>
+                Ping
+              </button>
+            </div>
+          </section>
+
+          <section class="panel timeline-panel">
+            <div class="panel-heading">
+              <h2>Session</h2>
+              <span id="timelineCount">0 events</span>
+            </div>
+            <div class="timeline" id="eventTimeline">
+              <div class="quiet-line">No session events yet.</div>
+            </div>
+          </section>
+        </aside>
+      </main>
+
+      <footer class="log-bar" aria-label="Application log">
+        <span>Log</span>
+        <output id="logOutput">Ready.</output>
+      </footer>
+    </div>
+  </body>
+</html>
